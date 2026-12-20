@@ -2,6 +2,8 @@
 # Mirrors the PassPad backend deploy pattern. Secrets (Turso URL/token,
 # ADMIN_PASSWORD, JWT_SECRET) are set in the Render dashboard only
 # (sync: false keeps Blueprint syncs from wiping them) — never commit values.
+# ADMIN_PASSWORD may be left blank: with no admin seeded, the owner claims
+# the admin account once at /admin/setup on first run, then setup closes.
 services:
   - type: web
     name: smart-money-tracker-backend

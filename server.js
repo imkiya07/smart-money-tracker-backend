@@ -159,23 +159,15 @@ async function initDb() {
     )`,
   ]);
 
-  // Seed admin (password from env, or a generated one written to ADMIN-LOGIN.txt)
-  const existing = await db.execute({ sql: 'SELECT id FROM admins WHERE email = ?', args: [ADMIN_EMAIL] });
-  if (existing.rows.length === 0) {
-    let password = process.env.ADMIN_PASSWORD || '';
-    let generated = false;
-    if (!password) {
-      password = crypto.randomBytes(9).toString('base64').replace(/[^a-zA-Z0-9]/g, '') + 'A1!';
-      generated = true;
-    }
-    const hash = await bcrypt.hash(password, 10);
-    await db.execute({ sql: 'INSERT INTO admins (email, password_hash) VALUES (?, ?)', args: [ADMIN_EMAIL, hash] });
-    if (generated) {
-      fs.writeFileSync(path.join(__dirname, 'ADMIN-LOGIN.txt'),
-        `Smart Money Tracker Pro — backend admin\nURL: /admin\nEmail: ${ADMIN_EMAIL}\nPassword: ${password}\n(Generated on first run. Change it in Admin → Account.)\n`,
-        { mode: 0o600 });
-      console.log('[setup] Admin account created; credentials written to ADMIN-LOGIN.txt');
-    } else {
+  // Seed the admin from ADMIN_PASSWORD env when it is set (unchanged behaviour).
+  // When it is NOT set, no admin is seeded: the owner claims the account once
+  // via the one-time /admin/setup flow (see below). If an admin row already
+  // exists (e.g. claimed earlier), nothing changes here.
+  if (process.env.ADMIN_PASSWORD) {
+    const existing = await db.execute({ sql: 'SELECT id FROM admins WHERE email = ?', args: [ADMIN_EMAIL] });
+    if (existing.rows.length === 0) {
+      const hash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 10);
+      await db.execute({ sql: 'INSERT INTO admins (email, password_hash) VALUES (?, ?)', args: [ADMIN_EMAIL, hash] });
       console.log('[setup] Admin account created from ADMIN_PASSWORD env');
     }
   }
@@ -323,6 +315,45 @@ app.post('/api/support', async (req, res) => {
     args: [String(name).slice(0, 120), String(email).slice(0, 160), String(message).slice(0, 5000)],
   });
   res.status(201).json({ ok: true });
+});
+
+/* ----- One-time admin setup (claim flow) -----
+ * Open ONLY while no usable admin credential exists: ADMIN_PASSWORD env is
+ * unset AND the admins table is empty. The owner opens /admin/setup once,
+ * chooses a password (stored only as a bcrypt hash), and setup then closes
+ * permanently. If ADMIN_PASSWORD is set, setup is disabled entirely. */
+async function adminSetupOpen() {
+  if (process.env.ADMIN_PASSWORD) return false;
+  const r = await db.execute('SELECT COUNT(*) AS c FROM admins');
+  return Number(r.rows[0].c) === 0;
+}
+
+app.get('/admin/setup', async (req, res) => {
+  if (!(await adminSetupOpen())) {
+    return res.status(404).type('text/plain').send('Setup already completed.');
+  }
+  res.type('html').send(SETUP_HTML.split('__ADMIN_EMAIL__').join(ADMIN_EMAIL));
+});
+
+app.post('/admin/setup', async (req, res) => {
+  if (!(await adminSetupOpen())) {
+    return res.status(404).json({ error: 'Setup already completed' });
+  }
+  const { password, confirm_password } = req.body || {};
+  if (!password || String(password).length < 10) {
+    return res.status(400).json({ error: 'Password must be at least 10 characters' });
+  }
+  if (String(password) !== String(confirm_password || '')) {
+    return res.status(400).json({ error: 'Passwords do not match' });
+  }
+  try {
+    const hash = await bcrypt.hash(String(password), 10);
+    await db.execute({ sql: 'INSERT INTO admins (email, password_hash) VALUES (?, ?)', args: [ADMIN_EMAIL, hash] });
+  } catch (_) {
+    return res.status(409).json({ error: 'Setup already completed' });
+  }
+  await logActivity('admin_setup', ADMIN_EMAIL);
+  res.json({ ok: true, email: ADMIN_EMAIL });
 });
 
 /* ----- Admin auth ----- */
@@ -569,6 +600,54 @@ app.get('/admin/api/export', requireAdmin, async (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="smart-money-backend-export.json"');
   res.json(out);
 });
+
+/* ----- One-time setup page (single-page HTML) ----- */
+const SETUP_HTML = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Money Tracker Pro — Admin Setup</title>
+<style>
+  :root{--green:#1B9E57;--navy:#0E2A47;--gray:#F2F4F7}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--gray);color:#17233b}
+  header{background:var(--navy);color:#fff;padding:14px 20px}
+  header b{font-size:17px}
+  .wrap{max-width:520px;margin:0 auto;padding:18px}
+  .card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  input{width:100%;padding:9px;border:1px solid #ccd4e0;border-radius:8px;margin:5px 0 10px}
+  label{font-size:13px;color:#445}
+  button{background:var(--green);color:#fff;border:0;padding:9px 16px;border-radius:8px;cursor:pointer}
+  .err{color:#c0392b;min-height:20px} .ok{color:var(--green)}
+  .note{background:#eef7f1;border:1px solid #bfe6cf;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px}
+</style></head>
+<body>
+<header><b>💰 Smart Money Tracker Pro — Admin Setup</b></header>
+<div class="wrap">
+  <div class="card">
+    <h3>Claim the admin account</h3>
+    <div class="note">This one-time setup runs only because no admin account exists yet. Choose a password for the admin account below — after this, setup closes permanently and you sign in at <b>/admin</b>.</div>
+    <label>Admin email</label><input id="su_email" type="email" value="__ADMIN_EMAIL__" readonly>
+    <label>Password (10+ characters)</label><input id="su_pass" type="password" autocomplete="new-password">
+    <label>Confirm password</label><input id="su_pass2" type="password" autocomplete="new-password">
+    <button id="su_btn">Create admin account</button>
+    <div id="su_msg" class="err"></div>
+  </div>
+</div>
+<script>
+function $(id){return document.getElementById(id)}
+$('su_btn').onclick = async function(){
+  var msg = $('su_msg'); msg.textContent = ''; msg.className = 'err';
+  try{
+    var r = await fetch('/admin/setup', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({password: $('su_pass').value, confirm_password: $('su_pass2').value})});
+    var d = await r.json().catch(function(){return {}});
+    if(!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    msg.className = 'ok';
+    msg.textContent = 'Admin account created. Taking you to the sign-in page…';
+    setTimeout(function(){ location.href = '/admin'; }, 1200);
+  }catch(e){ msg.textContent = e.message; }
+};
+</script>
+</body></html>`;
 
 /* ----- Admin panel (single-page HTML) ----- */
 app.get('/admin', (req, res) => res.type('html').send(ADMIN_HTML));
