@@ -1,0 +1,24 @@
+# Smart Money Tracker Pro backend on Render — FREE plan.
+# Mirrors the PassPad backend deploy pattern. Secrets (Turso URL/token,
+# ADMIN_PASSWORD, JWT_SECRET) are set in the Render dashboard only
+# (sync: false keeps Blueprint syncs from wiping them) — never commit values.
+services:
+  - type: web
+    name: smart-money-tracker-backend
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        sync: false
