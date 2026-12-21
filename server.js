@@ -35,11 +35,19 @@ const db = createClient(
 const DEFAULT_INCOME_CATEGORIES = [
   'Salary', 'Business', 'Freelancing', 'Investment Returns',
   'Rental Income', 'Gift', 'Commission', 'Other Income',
+  'Bonus', 'Interest', 'Refund', 'Sold Items', 'Remittance Received',
+  'Allowance', 'Pension', 'Cashback & Rewards', 'Dividends', 'Insurance Payout',
 ];
 const DEFAULT_EXPENSE_CATEGORIES = [
   'Food', 'Grocery', 'Transportation', 'Housing', 'Rent', 'Electricity',
   'Internet', 'Shopping', 'Healthcare', 'Education', 'Entertainment',
   'Travel', 'Insurance', 'Utilities', 'Family', 'Personal Care', 'Other',
+  'Phone Bill', 'Subscriptions', 'Ads & Marketing', 'Domain & Hosting',
+  'Bank Fees', 'Tax', 'Loan Payment', 'Charity & Zakat', 'Remittance Sent',
+  'Dining Out', 'Clothing', 'Home Maintenance', 'Kids', 'Savings & Investment',
+  'Fuel', 'Parking', 'Rideshare', 'Pharmacy', 'Gym & Fitness', 'Water Bill',
+  'Gas Bill', 'Barber & Salon', 'Books', 'Games', 'Hobbies', 'Childcare',
+  'Pets', 'Car Maintenance', 'Gifts Given',
 ];
 
 const DEFAULT_CONFIG = {
